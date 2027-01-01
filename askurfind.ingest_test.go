@@ -19,7 +19,7 @@ func memoContent(id, body string) string {
 
 func TestSyncFolder_IngestSkipReconcileDelete(t *testing.T) {
 	dir := t.TempDir()
-	store := newTestStore(t)
+	store := newTestStoreIn(t, dir)
 	ing := NewIngester(store, newFakeEmbedder(testDim), testChunkCfg(), testEmbedCfg())
 	ctx := context.Background()
 
@@ -58,7 +58,7 @@ func TestSyncFolder_IngestSkipReconcileDelete(t *testing.T) {
 
 func TestSyncFolder_MalformedReported(t *testing.T) {
 	dir := t.TempDir()
-	store := newTestStore(t)
+	store := newTestStoreIn(t, dir)
 	ing := NewIngester(store, newFakeEmbedder(testDim), testChunkCfg(), testEmbedCfg())
 
 	writeMemo(t, dir, "good.memo.md", memoContent("mem_good", "## Good\ncontent that is long enough"))

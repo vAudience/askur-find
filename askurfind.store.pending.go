@@ -167,7 +167,10 @@ func (s *Store) memoCurrentPathByID(ctx context.Context, memoIDs []string) (map[
 				_ = rows.Close()
 				return nil, wrapStoreError(err, "scan memo id path")
 			}
-			out[id] = path
+			if out[id], err = s.filePath(path); err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
 		}
 		if err := rows.Err(); err != nil {
 			_ = rows.Close()
@@ -195,6 +198,10 @@ func (s *Store) collectPaths(ctx context.Context, tmpl string, ids []string) ([]
 			if err := rows.Scan(&path); err != nil {
 				_ = rows.Close()
 				return nil, wrapStoreError(err, "scan memo path")
+			}
+			if path, err = s.filePath(path); err != nil {
+				_ = rows.Close()
+				return nil, err
 			}
 			seen[path] = true
 		}

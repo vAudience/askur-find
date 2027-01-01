@@ -4,6 +4,7 @@ package askurfind
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -17,7 +18,12 @@ const testDim = 16
 
 func newTestStore(t *testing.T) *Store {
 	t.Helper()
-	s, err := OpenStore(t.TempDir(), testDim)
+	return newTestStoreIn(t, t.TempDir())
+}
+
+func newTestStoreIn(t *testing.T, folder string) *Store {
+	t.Helper()
+	s, err := OpenStore(folder, testDim)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 	return s
@@ -30,7 +36,7 @@ func ingestFixture(t *testing.T, s *Store, emb *askurfindtest.FakeEmbedder, fm M
 	vec, err := emb.EmbedDocuments(context.Background(), []string{text})
 	require.NoError(t, err)
 	require.NoError(t, s.IngestMemo(context.Background(), &MemoIngest{
-		MemoID: fm.ID, Path: fm.ID + ".memo.md", Mtime: 1, MemoHash: contentHash(text),
+		MemoID: fm.ID, Path: filepath.Join(s.folder, fm.ID+".memo.md"), Mtime: 1, MemoHash: contentHash(text),
 		Chunks: []Chunk{chunk}, Vectors: map[string][]float32{chunk.ID: vec[0]},
 	}))
 }

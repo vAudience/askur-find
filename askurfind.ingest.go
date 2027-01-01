@@ -194,7 +194,7 @@ func (ing *Ingester) ingestOne(ctx context.Context, folder, path string, known m
 	if issue != nil {
 		return refuse(*issue)
 	}
-	holder, err := ing.idHolder(ctx, folder, path, fm.ID)
+	holder, err := ing.idHolder(ctx, path, fm.ID)
 	if err != nil {
 		return err
 	}
@@ -286,13 +286,13 @@ const (
 // there is none. A file that was moved, or now has another id, holds it no
 // longer. Without this check a second file could take the place of the first
 // without anyone being told.
-func (ing *Ingester) idHolder(ctx context.Context, folder, path, memoID string) (string, error) {
+func (ing *Ingester) idHolder(ctx context.Context, path, memoID string) (string, error) {
 	byID, err := ing.store.memoCurrentPathByID(ctx, []string{memoID})
 	if err != nil {
 		return "", err
 	}
 	holder, ok := byID[memoID]
-	if !ok || holder == path || !insideFolder(folder, holder) {
+	if !ok || holder == path {
 		return "", nil
 	}
 	theirs, err := os.Lstat(holder)
@@ -317,21 +317,6 @@ func (ing *Ingester) idHolder(ctx context.Context, folder, path, memoID string) 
 		return "", nil
 	}
 	return holder, nil
-}
-
-// insideFolder reports whether a path of the index lies in the folder. In a copy
-// of a folder the index still names the files of the original.
-func insideFolder(folder, path string) bool {
-	absFolder, err := filepath.Abs(folder)
-	if err != nil {
-		return false
-	}
-	absPath, err := filepath.Abs(path)
-	if err != nil {
-		return false
-	}
-	rel, err := filepath.Rel(absFolder, absPath)
-	return err == nil && filepath.IsLocal(rel)
 }
 
 // embedChunks embeds one memo's chunk texts. On embedder failure it returns an

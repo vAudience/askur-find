@@ -146,7 +146,7 @@ func TestCandidatesMatching_WildcardsAreLiteral(t *testing.T) {
 
 func TestIngest_ReportsNormalizedDuplicates(t *testing.T) {
 	dir := t.TempDir()
-	store := newTestStore(t)
+	store := newTestStoreIn(t, dir)
 	ing := NewIngester(store, newFakeEmbedder(testDim), testChunkCfg(), testEmbedCfg())
 	ctx := context.Background()
 
@@ -189,7 +189,7 @@ func TestDedupNormHash(t *testing.T) {
 
 func TestIngest_TombstonedNotReportedAsDuplicate(t *testing.T) {
 	dir := t.TempDir()
-	store := newTestStore(t)
+	store := newTestStoreIn(t, dir)
 	ing := NewIngester(store, newFakeEmbedder(testDim), testChunkCfg(), testEmbedCfg())
 	ctx := context.Background()
 
@@ -273,7 +273,7 @@ func (s *shortEmbedder) EmbedQuery(context.Context, string) ([]float32, error) {
 
 func TestIngest_ShortEmbedResponseFailsLoudly(t *testing.T) {
 	dir := t.TempDir()
-	store := newTestStore(t)
+	store := newTestStoreIn(t, dir)
 	ing := NewIngester(store, &shortEmbedder{dim: testDim}, testChunkCfg(), testEmbedCfg())
 	writeMemo(t, dir, "a.memo.md", memoContent("mem_a", "## A\nalpha content long enough to chunk"))
 

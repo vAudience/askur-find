@@ -104,7 +104,7 @@ const (
 	// schemaUserVersion is stamped into PRAGMA user_version. An index of any other
 	// version, and tables without a version, are dropped and created anew;
 	// NeedsReindex then tells the caller to run Reconcile.
-	schemaUserVersion = 4
+	schemaUserVersion = 5
 
 	pragmaUserVersionRead      = `PRAGMA user_version`
 	pragmaUserVersionSetPrefix = `PRAGMA user_version = `
@@ -115,7 +115,11 @@ const (
 // VectorStore plus the concrete atomic write/delete/reconcile methods. One
 // index.db per memory folder.
 type Store struct {
-	db           *sql.DB
+	db *sql.DB
+	// folder as the caller wrote it. The index holds paths of memos relative to
+	// it, so that they stay right from another working directory, through a link
+	// and in a copy of the folder.
+	folder       string
 	dimensions   int
 	needsReindex bool
 }
@@ -146,7 +150,7 @@ func OpenStore(folder string, dimensions int) (*Store, error) {
 		_ = db.Close()
 		return nil, err
 	}
-	return &Store{db: db, dimensions: dimensions, needsReindex: needsReindex}, nil
+	return &Store{db: db, folder: folder, dimensions: dimensions, needsReindex: needsReindex}, nil
 }
 
 // prepareIndexFile creates the index file if there is none and returns its path.
@@ -212,6 +216,25 @@ func prepareSchema(db *sql.DB) (bool, error) {
 	return needsReindex, nil
 }
 
+// storedPath is the form in which the index holds the path of a memo.
+func (s *Store) storedPath(path string) (string, error) {
+	_, rel, err := canonicalEventRel(s.folder, path)
+	if err != nil {
+		return "", wrapFolderInvalidError(err, path)
+	}
+	return rel, nil
+}
+
+// filePath is the file that a path of the index names. One that leaves the
+// folder is not from this program.
+func (s *Store) filePath(stored string) (string, error) {
+	local := filepath.FromSlash(stored)
+	if !filepath.IsLocal(local) {
+		return "", wrapStoreError(errFileOutsideCollection, "memo path "+strconv.Quote(stored))
+	}
+	return filepath.Join(s.folder, local), nil
+}
+
 // NeedsReindex reports whether opening the store dropped an incompatible
 // previous index (schema-version mismatch). The caller should run Reconcile
 // to repopulate from the memo files.
@@ -275,6 +298,10 @@ const (
 // vectors — all in one transaction. This makes re-ingest idempotent and evicts
 // stale chunks.
 func (s *Store) IngestMemo(ctx context.Context, m *MemoIngest) (err error) {
+	stored, err := s.storedPath(m.Path)
+	if err != nil {
+		return err
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return wrapStoreError(err, "begin ingest tx")
@@ -286,14 +313,14 @@ func (s *Store) IngestMemo(ctx context.Context, m *MemoIngest) (err error) {
 	}()
 
 	if m.FormerID != "" {
-		if _, err = deleteMemoRowsOfPath(ctx, tx, m.FormerID, m.Path); err != nil {
+		if _, err = deleteMemoRowsOfPath(ctx, tx, m.FormerID, stored); err != nil {
 			return err
 		}
 	}
 	if err = deleteMemoRows(ctx, tx, m.MemoID); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, sqlInsertMemo, m.MemoID, m.Path, m.Mtime, m.MemoHash,
+	if _, err = tx.ExecContext(ctx, sqlInsertMemo, m.MemoID, stored, m.Mtime, m.MemoHash,
 		jsonArray(m.Supersedes), jsonArray(m.Tags)); err != nil {
 		return wrapStoreError(err, "insert memo")
 	}
@@ -337,6 +364,10 @@ func (s *Store) DeleteMemos(ctx context.Context, memoIDs []string) (err error) {
 // deleteMemoOfPath removes a memo if the index still holds it for that file,
 // and reports whether it did.
 func (s *Store) deleteMemoOfPath(ctx context.Context, memoID, path string) (removed bool, err error) {
+	stored, err := s.storedPath(path)
+	if err != nil {
+		return false, err
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, wrapStoreError(err, "begin delete tx")
@@ -346,7 +377,7 @@ func (s *Store) deleteMemoOfPath(ctx context.Context, memoID, path string) (remo
 			_ = tx.Rollback()
 		}
 	}()
-	if removed, err = deleteMemoRowsOfPath(ctx, tx, memoID, path); err != nil {
+	if removed, err = deleteMemoRowsOfPath(ctx, tx, memoID, stored); err != nil {
 		return false, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -357,9 +388,9 @@ func (s *Store) deleteMemoOfPath(ctx context.Context, memoID, path string) (remo
 
 // deleteMemoRowsOfPath is deleteMemoRows for a memo that is indexed from that
 // file. If another file has the id by now, the rows are that file's and stay.
-func deleteMemoRowsOfPath(ctx context.Context, tx *sql.Tx, memoID, path string) (bool, error) {
+func deleteMemoRowsOfPath(ctx context.Context, tx *sql.Tx, memoID, stored string) (bool, error) {
 	var n int
-	if err := tx.QueryRowContext(ctx, sqlCountMemoOfPath, memoID, path).Scan(&n); err != nil {
+	if err := tx.QueryRowContext(ctx, sqlCountMemoOfPath, memoID, stored).Scan(&n); err != nil {
 		return false, wrapStoreError(err, "look up memo of path")
 	}
 	if n == 0 {
@@ -470,7 +501,11 @@ const (
 // indexed). IngestFile uses it so as not to load the whole table per call.
 func (s *Store) KnownMemo(ctx context.Context, path string) (MemoRecord, bool, error) {
 	var r MemoRecord
-	err := s.db.QueryRowContext(ctx, sqlSelectMemoByPath, path).
+	stored, err := s.storedPath(path)
+	if err != nil {
+		return r, false, err
+	}
+	err = s.db.QueryRowContext(ctx, sqlSelectMemoByPath, stored).
 		Scan(&r.MemoID, &r.Path, &r.Hash, &r.Mtime)
 	if err == sql.ErrNoRows {
 		return MemoRecord{}, false, nil
@@ -478,6 +513,7 @@ func (s *Store) KnownMemo(ctx context.Context, path string) (MemoRecord, bool, e
 	if err != nil {
 		return MemoRecord{}, false, wrapStoreError(err, "select memo by path")
 	}
+	r.Path = path
 	return r, true, nil
 }
 
@@ -492,6 +528,9 @@ func (s *Store) KnownMemos(ctx context.Context) (map[string]MemoRecord, error) {
 		var r MemoRecord
 		if err := rows.Scan(&r.MemoID, &r.Path, &r.Hash, &r.Mtime); err != nil {
 			return nil, wrapStoreError(err, "scan memo")
+		}
+		if r.Path, err = s.filePath(r.Path); err != nil {
+			return nil, err
 		}
 		out[r.Path] = r
 	}

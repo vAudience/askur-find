@@ -180,3 +180,99 @@ func TestFilter_UnknownTrustTierIsRefused(t *testing.T) {
 	_, err := c.List(ctx, ListRequest{Filter: Filter{Event: EventFilter{ExcludeTrustTiers: []TrustTier{TrustTierUnknown, TrustTierHostile}}}})
 	assert.NoError(t, err)
 }
+
+// The folder may be named differently from call to call: relative, absolute,
+// through a link, from another working directory. It is the same index.
+func TestIngest_OtherSpellingsOfTheFolder(t *testing.T) {
+	dir, setup := setupLifecycleCollection(t)
+	require.NoError(t, setup.Close())
+	top, name := filepath.Dir(dir), filepath.Base(dir)
+	link := filepath.Join(top, "link")
+	require.NoError(t, os.Symlink(dir, link))
+	elsewhere := t.TempDir()
+	ctx := context.Background()
+	first := memoContent("mem_rule", "## Rule\nnever deploy on a friday")
+	writeMemo(t, dir, "m.memo.md", first)
+
+	open := func(folder string) *Collection {
+		t.Helper()
+		c, err := OpenWithEmbedder(folder, newFakeEmbedder(testDim))
+		require.NoError(t, err)
+		return c
+	}
+	for _, tc := range []struct{ cwd, folder string }{
+		{top, name}, {top, "./" + name + "/"}, {top, "link"}, {dir, "."}, {elsewhere, dir}, {elsewhere, link},
+	} {
+		t.Run(tc.folder, func(t *testing.T) {
+			// Indexed under the plain relative name.
+			t.Chdir(top)
+			writeMemo(t, dir, "m.memo.md", first)
+			c := open(name)
+			_, err := c.Ingest(ctx)
+			require.NoError(t, err)
+			require.NoError(t, c.Close())
+
+			// A second file, the first thing that comes under the other one.
+			t.Chdir(tc.cwd)
+			c = open(tc.folder)
+			defer func() { _ = c.Close() }()
+			second := writeMemo(t, tc.folder, "a.memo.md", memoContent("mem_rule", "## Rule\nalways deploy on a friday"))
+			rep, err := c.IngestFile(ctx, second)
+			require.NoError(t, err)
+			require.Len(t, rep.Issues, 1)
+			require.NoError(t, os.Remove(second))
+			rep, err = c.Ingest(ctx)
+			require.NoError(t, err)
+			assert.Equal(t, 1, rep.Skipped, "the file is known")
+
+			// A file that is no longer valid loses its entry.
+			writeMemo(t, dir, "m.memo.md", "broken")
+			rep, err = c.Ingest(ctx)
+			require.NoError(t, err)
+			require.Len(t, rep.Issues, 1)
+			_, text := indexedTexts(t, c)
+			assert.Empty(t, text)
+		})
+	}
+}
+
+// In a copy of a folder, a memo is marked in the copy and not in the original.
+func TestTombstone_InACopiedFolder(t *testing.T) {
+	dir, c := setupLifecycleCollection(t)
+	ctx := context.Background()
+	orig := writeMemo(t, dir, "a.memo.md", memoContent("mem_a", "## A\ntext of the one memo"))
+	_, err := c.Ingest(ctx)
+	require.NoError(t, err)
+	require.NoError(t, c.Close())
+	dup := filepath.Join(t.TempDir(), "copy")
+	require.NoError(t, os.CopyFS(dup, os.DirFS(dir)))
+	again, err := OpenWithEmbedder(dup, newFakeEmbedder(testDim))
+	require.NoError(t, err)
+	defer func() { _ = again.Close() }()
+	n, err := again.TombstoneByMemoID(ctx, "mem_a")
+	require.NoError(t, err)
+	assert.Equal(t, 1, n)
+	before, err := os.ReadFile(orig)
+	require.NoError(t, err)
+	assert.NotContains(t, string(before), "tombstoned")
+	after, err := os.ReadFile(filepath.Join(dup, "a.memo.md"))
+	require.NoError(t, err)
+	assert.Contains(t, string(after), "tombstoned")
+}
+
+// A path in the index that leaves the folder stops the call.
+func TestIndex_APathOutOfTheFolderIsRefused(t *testing.T) {
+	dir, c := setupLifecycleCollection(t)
+	ctx := context.Background()
+	writeMemo(t, dir, "a.memo.md", memoContent("mem_a", "## A\ntext of the one memo"))
+	_, err := c.Ingest(ctx)
+	require.NoError(t, err)
+	for _, p := range []string{"../x.memo.md", "/etc/x.memo.md"} {
+		_, err = c.store.db.Exec(`UPDATE memos SET path = ?`, p)
+		require.NoError(t, err)
+		_, err = c.Ingest(ctx)
+		assert.Error(t, err)
+		_, err = c.TombstoneByMemoID(ctx, "mem_a")
+		assert.Error(t, err)
+	}
+}
