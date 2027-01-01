@@ -1,0 +1,10 @@
+{"schema":1,"id":"evt_m001","ts":"2026-10-27T08:00:00Z","kind":"in","role":"user","source":"telegram:4711/201","trust_tier":"owner","taint":{"untrusted_in":false,"sensitive_in":false},"content":{"text":"good line before the bad ones"},"meta":{}}
+{"schema":1,"id":"evt_m002","ts":"2026-10-27T08:01:00Z","kind":"in","role":"user","source":"telegram:4711/202"
+{"schema":1,"id":"evt_m003","ts":"2026-10-27T08:02:00Z","role":"user","source":"telegram:4711/203","trust_tier":"owner","taint":{"untrusted_in":false,"sensitive_in":false},"content":{"text":"kind missing"},"meta":{}}
+{"schema":1,"id":"evt_m004","ts":"2026-10-27T08:03:00Z","kind":"in","role":"user","source":"email:x@example.org","trust_tier":"unknown","taint":{"sensitive_in":false},"content":{"text":"taint flag missing — must never index as clean"},"meta":{}}
+{"schema":1,"id":"evt_m001","ts":"2026-10-27T08:04:00Z","kind":"in","role":"user","source":"telegram:4711/205","trust_tier":"owner","taint":{"untrusted_in":false,"sensitive_in":false},"content":{"text":"duplicate id"},"meta":{}}
+{"schema":1,"id":"evt_m006","ts":"2026-10-27T08:05:00Z","kind":"in","role":"user","source":"telegram:4711/206","trust_tier":"owner","taint":{"untrusted_in":false,"sensitive_in":false},"content":{"text":"trailing"},"meta":{}} {"x":1}
+   
+{"schema":1,"id":"evt_m008","ts":"2026-10-27T08:07:00Z","kind":"in","role":"user","source":"telegram:4711/208","parent_id":"owner","trust_tier":"owner","taint":{"untrusted_in":false,"sensitive_in":false},"content":{"text":"bad parent id"},"meta":{}}
+{"schema":1,"id":"evt_m009","ts":"2026-10-27T08:08:00Z","kind":"in","role":"user","source":"telegram:4711/209","trust_tier":"owner","taint":{"untrusted_in":false,"sensitive_in":false},"content":{"text":"unknown field under warn policy"},"meta":{},"mood":"cheerful"}
+{"schema":1,"id":"evt_m010","ts":"2026-10-27T08:09:00Z","kind":"in","role":"user","source":"telegram:4711/210","trust_tier":"owner","taint":{"untrusted_in":false,"sensitive_in":false},"content":{"text":"good line after the bad ones"},"meta":{}}

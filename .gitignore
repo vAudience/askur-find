@@ -1,0 +1,40 @@
+# Binaries for programs and plugins
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Test binary, built with `go test -c`
+*.test
+
+# Code coverage profiles and other test artifacts
+*.out
+coverage.*
+*.coverprofile
+profile.cov
+
+# Go workspace file
+go.work
+go.work.sum
+
+# env file
+.env
+
+# Built binaries
+/askur-find
+/bin/
+
+# SQLite index (rebuildable cache) + its journal/WAL sidecars
+index.db
+index.db*
+
+# Local, uncommitted configs (secrets, per-machine overrides)
+*.local.yaml
+
+# Editor / OS noise
+.DS_Store
+*.swp
+
+# Python
+__pycache__/

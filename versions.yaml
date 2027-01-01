@@ -1,0 +1,8 @@
+manifest_version: "1.0"
+project:
+  name: "askur-find"
+  version: "0.7.0"
+components:
+  askurfind_cli: "0.7.0"
+custom:
+  schema_version: "4"

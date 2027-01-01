@@ -1,0 +1,22 @@
+ErrTooMany	repo/loans/loans.go	ErrTooMany
+Checkout	repo/loans/loans.go	Checkout
+Ledger.Overdue	repo/loans/loans.go	Overdue
+reminderText	repo/web/reminder.ts	reminderText
+format_label	repo/tools/labels.py	format_label
+TooOld	repo/catalog/germination.go	TooOld
+how many packets can one member have at once	repo/loans/loans.go	MaxOpenLoans
+which seed is handed out first	repo/catalog/catalog.go	BySpecies
+how long does seed stay good	repo/catalog/germination.go	shelfYears
+pick loans that need a reminder	repo/web/reminder.ts	dueSoon
+wait until typing pauses before searching	repo/web/SearchBox.tsx	
+unknown seed packet	repo/catalog/catalog.go	ErrUnknownPacket
+read the packet export and skip rows without a number	repo/tools/labels.py	read_packets
+why do we not charge for lost seed	notes/fines.md	
+holes in beans from weevils	notes/freezing.md	
+labels come out blank	notes/label-printer.md	blank
+can I dry seed in the oven	notes/drying-seed.md	Where to dry
+how to save seed from tomatoes	notes/tomato-fermentation.md	
+is hybrid seed accepted	notes/donations.md	
+mice got into the collection	notes/storage-room.md	Mice	known miss: the section holds only one of the words
+is the backup ever restored	notes/backup.md	
+when is a packet not lent because too few sprout	notes/germination-test.md	

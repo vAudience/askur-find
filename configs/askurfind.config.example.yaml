@@ -1,0 +1,77 @@
+# .askur-find.config — annotated reference
+#
+# One config ⇒ one collection ⇒ one folder. Place this file (named `.askur-find.config`)
+# at the root of a memory folder. askur-find ingests `*.memo.md` files — and, with
+# `events.enabled`, `*.jsonl` event logs (docs/jsonl-ingest.md).
+# Secrets stay in environment variables; the file only names them, in a value:
+# ${ASKUR_FIND_X}, ${ASKUR_FIND_X:-default} or ${ASKUR_FIND_X:!required}. Names
+# that do not begin with ASKUR_FIND_ are an error.
+
+version: 1
+
+collection:
+  name: "notes"   # human-readable collection name
+  short_code: "personal" # <=8 chars, lowercase; a label, not used by the engine
+
+embedding:
+  # Model + dimensions are PINNED here. Changing either requires a full re-embed;
+  # a silent dimension mismatch corrupts recall. Try a model on your own notes first.
+  # local | openai | google | vllm → askur-find's OpenAI-compatible HTTP client;
+  # external → the host program supplies the provider (OpenWithEmbedder; Open refuses);
+  # none → lexical-only collection (model/dimensions optional; default_mode lexical|hybrid|list)
+  provider: "local"
+  model: "your-embedding-model"     # as named by the server
+  dimensions: 1024                  # of this model
+  # Any OpenAI-compatible endpoint, written out. One that is not on this machine has
+  # to be named outside this file too: ASKUR_FIND_ALLOW_HOSTS=host[:port] for https,
+  # http://host[:port] for sending in clear; several with commas.
+  base_url: "http://127.0.0.1:8000/v1"
+  api_key: "${ASKUR_FIND_EMBED_KEY:!required}" # read from the environment
+  # Vectors are always L2-normalized (retrieval similarity == dot product); no toggle.
+
+chunking:
+  strategy: "markdown_heading"  # semantic chunking by markdown heading structure
+  heading_levels: 3             # split at H1..H3
+  max_chunk_chars: 2000
+  min_chunk_chars: 200
+  overlap_chars: 0
+
+retrieval:
+  default_mode: "semantic"      # semantic | lexical | hybrid | list | chain
+  # Hybrid lets the semantic score lead and ranks by words when the embedder is
+  # down; chain ranks only what literally contains a given text.
+  # A rerank/fusion weight of 0 means "use the default", not "off" — disable
+  # rerank per-request instead of zeroing a weight.
+  top_k: 10
+  # All fields below are optional; these are the defaults.
+  recency_half_life: "2160h"    # rerank decay half-life (90 days)
+  confidence_weight: 0.3        # rerank boost by memo confidence (trust-in-prompt)
+  importance_weight: 0.2        # rerank boost by memo importance (retention axis — weakest signal)
+  recency_weight: 0.15          # rerank boost by half-life-decayed recency
+  semantic_weight: 0.7          # semantic-primary fusion: scale of the semantic score
+  lexical_weight: 0.3           # fill-in budget for embedder-invisible chunks
+  mmr_lambda: 0.7               # MMR relevance/diversity balance (--diversify)
+  max_expand_chars: 2000        # parent-section expansion cap per hit (--expand)
+
+similarity_probe:
+  # Ingest-time similarity probe (observe-only). Flags NEW
+  # memos suspiciously similar to existing ones on the IngestFile path
+  # (duplicate or contradiction? that is for you to decide).
+  # Bulk ingest/reconcile never probes. Optional section; omit to disable.
+  enabled: false
+  threshold: 0.90
+  top_k: 2                      # top chunk HITS considered per new chunk (not flag count)
+
+events:
+  # JSONL event logs (docs/jsonl-ingest.md). Optional section;
+  # off by default so a stray *.jsonl is never indexed. One event per
+  # line; incremental by byte offset + sha256 of the indexed prefix (a changed
+  # prefix is REFUSED, never re-indexed). validation.on_unknown_field applies.
+  enabled: false
+  schema: 0                     # 0 = 1; the number each line carries in "schema"
+  max_line_bytes: 0             # 0 = 1 MiB; longer lines are reported, not indexed
+  strict: false                 # true = first malformed line stops that file (and the run)
+
+validation:
+  on_unknown_field: "warn"      # warn | error | ignore (enforced for event lines)
+  on_malformed: "error"         # error | warn  (never silently dropped)
