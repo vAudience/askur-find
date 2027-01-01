@@ -2,7 +2,10 @@
 
 package askurfind
 
-import "time"
+import (
+	"fmt"
+	"time"
+)
 
 // JSONL event logs are the second kind of document next to memos.
 //
@@ -141,6 +144,23 @@ func (f EventFilter) IsZero() bool {
 		len(f.SenderRefs) == 0 && len(f.TrustTiers) == 0 && len(f.ExcludeTrustTiers) == 0 &&
 		f.UntrustedIn == nil && f.SensitiveIn == nil && len(f.ThreadIDs) == 0 && len(f.SessionIDs) == 0 &&
 		len(f.Segments) == 0 && f.TSFrom == nil && f.TSTo == nil
+}
+
+// Valid reports whether t is one of the tiers an event can have.
+func (t TrustTier) Valid() bool { return validTrustTiers[string(t)] }
+
+// check refuses a trust tier that no event can have. In ExcludeTrustTiers such a
+// value, a typing error for instance, would exclude nothing, and the caller
+// would get what it wanted to keep out.
+func (f Filter) check() error {
+	for _, tiers := range [][]TrustTier{f.Event.TrustTiers, f.Event.ExcludeTrustTiers} {
+		for _, t := range tiers {
+			if !t.Valid() {
+				return newFilterInvalidError(fmt.Sprintf("unknown trust tier %q", string(t)))
+			}
+		}
+	}
+	return nil
 }
 
 // Severity of an EventLineIssue.

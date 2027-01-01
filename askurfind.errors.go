@@ -27,6 +27,7 @@ const (
 	errCodeConfigExists    = "ASKUR_FIND_CONFIG_EXISTS"
 	errCodeTombstoneFailed = "ASKUR_FIND_TOMBSTONE_FAILED"
 	errCodeChainInput      = "ASKUR_FIND_CHAIN_INPUT"
+	errCodeFilterInvalid   = "ASKUR_FIND_FILTER_INVALID"
 
 	// Event logs and embedder.
 	errCodeEmbedderAbsent       = "ASKUR_FIND_EMBEDDER_ABSENT"
@@ -65,6 +66,7 @@ const (
 	errMsgConfigExists    = "%s already exists in the folder (pass force to overwrite)"
 	errMsgTombstoneFailed = "tombstone rewrite of memo file failed"
 	errMsgChainInput      = "chain mode requires both an exact pattern and a query"
+	errMsgFilterInvalid   = "filter is invalid"
 
 	errMsgEmbedderAbsent       = "this mode needs an embedder; the collection is lexical-only"
 	errMsgEventsDisabled       = "event ingest is disabled for this collection (events.enabled: false)"
@@ -153,6 +155,13 @@ func newModeUnsupportedError(mode string) error {
 func newChainInputError(detail string) error {
 	return cuserr.NewCustomErrorWithCategory(
 		cuserr.ErrorCategoryValidation, errCodeChainInput, errMsgChainInput,
+	).WithMetadata(metaKeyDetail, detail)
+}
+
+// newFilterInvalidError reports a filter value that can match nothing.
+func newFilterInvalidError(detail string) error {
+	return cuserr.NewCustomErrorWithCategory(
+		cuserr.ErrorCategoryValidation, errCodeFilterInvalid, errMsgFilterInvalid+": "+detail,
 	).WithMetadata(metaKeyDetail, detail)
 }
 

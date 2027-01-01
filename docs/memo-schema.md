@@ -5,7 +5,12 @@ askur-find ingests **only** `*.memo.md` files. Each carries a YAML front-matter 
 is chunked by heading structure; front-matter is denormalized onto every chunk.
 
 A file whose front-matter fails validation is **reported back**, never silently
-dropped (`validation.on_malformed`).
+dropped (`validation.on_malformed`). If the file was indexed before, its earlier
+content leaves the index with the same run, until the file is valid again: a
+search never finds text that the file no longer holds.
+
+An `id` belongs to one file. A second file with the same id is reported and not
+indexed; the first one stays. A file that was moved keeps its id.
 
 ## Fields
 

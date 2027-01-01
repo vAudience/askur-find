@@ -4,6 +4,7 @@ package askurfind
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -168,21 +169,42 @@ func (ing *Ingester) ingestOne(ctx context.Context, folder, path string, known m
 		return wrapMemoUnreadableError(err, path)
 	}
 	hash := contentHash(string(raw))
-	if rec, ok := known[path]; ok && rec.Hash == hash {
+	prev, isKnown := known[path]
+	if isKnown && prev.Hash == hash {
 		report.Skipped++
+		return nil
+	}
+	// refuse reports why a file is not indexed. What the index held of its
+	// earlier content goes: the file no longer says it.
+	refuse := func(issue MemoIssue) error {
+		if isKnown {
+			removed, err := ing.store.deleteMemoOfPath(ctx, prev.MemoID, path)
+			if err != nil {
+				return err
+			}
+			if removed {
+				issue.Detail += issueEarlierRemoved
+			}
+		}
+		report.Issues = append(report.Issues, issue)
 		return nil
 	}
 
 	fm, body, issue := parseMemoBytes(raw, path)
 	if issue != nil {
-		report.Issues = append(report.Issues, *issue)
-		return nil
+		return refuse(*issue)
+	}
+	holder, err := ing.idHolder(ctx, folder, path, fm.ID)
+	if err != nil {
+		return err
+	}
+	if holder != "" {
+		return refuse(MemoIssue{Path: path, Field: issueFieldID, Detail: fmt.Sprintf(fmtIssueIDTaken, fm.ID, holder)})
 	}
 	parsed := &ParsedMemo{Frontmatter: *fm, Body: body, Path: path}
 	chunks := ChunkMemo(parsed, ing.chunkCfg)
 	if len(chunks) == 0 {
-		report.Issues = append(report.Issues, MemoIssue{Path: path, Field: "body", Detail: "memo has no chunkable content"})
-		return nil
+		return refuse(MemoIssue{Path: path, Field: "body", Detail: "memo has no chunkable content"})
 	}
 	subpath := deriveSubpath(folder, path)
 	for i := range chunks {
@@ -213,7 +235,7 @@ func (ing *Ingester) ingestOne(ctx context.Context, folder, path string, known m
 	// an edit, not new knowledge), armed only on the single-file path, and
 	// BEFORE IngestMemo so the memo's own new chunks cannot self-match.
 	// probeSimilar degrades internally — it can never fail this write.
-	if _, isKnown := known[path]; !isKnown && fm.Status == MemoStatusActive {
+	if !isKnown && fm.Status == MemoStatusActive {
 		report.SimilarFlags = append(report.SimilarFlags, ing.probeSimilar(ctx, fm.ID, vectorByID)...)
 	}
 
@@ -233,6 +255,9 @@ func (ing *Ingester) ingestOne(ctx context.Context, folder, path string, known m
 		EmbedModel: ing.embedCfg.Model,
 		EmbedDim:   ing.embedCfg.Dimensions,
 	}
+	if isKnown && prev.MemoID != fm.ID {
+		mi.FormerID = prev.MemoID
+	}
 	if err := ing.store.IngestMemo(ctx, mi); err != nil {
 		return err
 	}
@@ -249,6 +274,64 @@ func (ing *Ingester) ingestOne(ctx context.Context, folder, path string, known m
 		report.NearDuplicates = append(report.NearDuplicates, dups...)
 	}
 	return nil
+}
+
+const (
+	issueFieldID        = "id"
+	fmtIssueIDTaken     = "id %s belongs to %s, which stays indexed"
+	issueEarlierRemoved = " (its earlier content was removed from the index)"
+)
+
+// idHolder names the other file of the folder that has the memo id, or "" if
+// there is none. A file that was moved, or now has another id, holds it no
+// longer. Without this check a second file could take the place of the first
+// without anyone being told.
+func (ing *Ingester) idHolder(ctx context.Context, folder, path, memoID string) (string, error) {
+	byID, err := ing.store.memoCurrentPathByID(ctx, []string{memoID})
+	if err != nil {
+		return "", err
+	}
+	holder, ok := byID[memoID]
+	if !ok || holder == path || !insideFolder(folder, holder) {
+		return "", nil
+	}
+	theirs, err := os.Lstat(holder)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", wrapMemoUnreadableError(err, holder)
+	}
+	// The same file under another spelling of the folder.
+	if ours, err := os.Lstat(path); err == nil && os.SameFile(ours, theirs) {
+		return "", nil
+	}
+	if !theirs.Mode().IsRegular() {
+		return "", nil
+	}
+	memo, issue, err := ParseMemoFile(holder)
+	if err != nil {
+		return "", err
+	}
+	if issue != nil || memo.Frontmatter.ID != memoID {
+		return "", nil
+	}
+	return holder, nil
+}
+
+// insideFolder reports whether a path of the index lies in the folder. In a copy
+// of a folder the index still names the files of the original.
+func insideFolder(folder, path string) bool {
+	absFolder, err := filepath.Abs(folder)
+	if err != nil {
+		return false
+	}
+	absPath, err := filepath.Abs(path)
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(absFolder, absPath)
+	return err == nil && filepath.IsLocal(rel)
 }
 
 // embedChunks embeds one memo's chunk texts. On embedder failure it returns an

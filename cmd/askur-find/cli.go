@@ -271,18 +271,22 @@ func (f *filterFlags) toFilter() (askurfind.Filter, error) {
 // errors, never silently "no constraint".
 func (f *filterFlags) toEventFilter() (askurfind.EventFilter, error) {
 	ev := askurfind.EventFilter{
-		Kinds:             toEnums[askurfind.EventKind](splitCSV(f.eventKind)),
-		Roles:             toEnums[askurfind.EventRole](splitCSV(f.role)),
-		Channels:          splitCSV(f.channel),
-		SourcePrefix:      f.sourcePrefix,
-		SenderRefs:        splitCSV(f.sender),
-		TrustTiers:        toEnums[askurfind.TrustTier](splitCSV(f.trustTier)),
-		ExcludeTrustTiers: toEnums[askurfind.TrustTier](splitCSV(f.excludeTrustTier)),
-		ThreadIDs:         splitCSV(f.thread),
-		SessionIDs:        splitCSV(f.session),
-		Segments:          splitCSV(f.segment),
+		Kinds:        toEnums[askurfind.EventKind](splitCSV(f.eventKind)),
+		Roles:        toEnums[askurfind.EventRole](splitCSV(f.role)),
+		Channels:     splitCSV(f.channel),
+		SourcePrefix: f.sourcePrefix,
+		SenderRefs:   splitCSV(f.sender),
+		ThreadIDs:    splitCSV(f.thread),
+		SessionIDs:   splitCSV(f.session),
+		Segments:     splitCSV(f.segment),
 	}
 	var err error
+	if ev.TrustTiers, err = parseTrustTiers(flagTrustTier, f.trustTier); err != nil {
+		return ev, err
+	}
+	if ev.ExcludeTrustTiers, err = parseTrustTiers(flagExcludeTrustTier, f.excludeTrustTier); err != nil {
+		return ev, err
+	}
 	if ev.UntrustedIn, err = parseOptBool(flagUntrustedIn, f.untrustedIn); err != nil {
 		return ev, err
 	}
@@ -300,13 +304,34 @@ func (f *filterFlags) toEventFilter() (askurfind.EventFilter, error) {
 
 // Flag names quoted in parse errors.
 const (
-	flagUntrustedIn = "--untrusted-in"
-	flagSensitiveIn = "--sensitive-in"
-	flagTSFrom      = "--ts-from"
-	flagTSTo        = "--ts-to"
-	fmtFlagValueErr = "%s: %w"
-	fmtDocKindErr   = "--doc-kind: unknown kind %q (memo|event)"
+	flagTrustTier        = "--trust-tier"
+	flagExcludeTrustTier = "--exclude-trust-tier"
+	fmtTrustTierErr      = "%s: unknown tier %q (owner|org|attested-peer|known|unknown|hostile)"
+	flagUntrustedIn      = "--untrusted-in"
+	flagSensitiveIn      = "--sensitive-in"
+	flagTSFrom           = "--ts-from"
+	flagTSTo             = "--ts-to"
+	fmtFlagValueErr      = "%s: %w"
+	fmtDocKindErr        = "--doc-kind: unknown kind %q (memo|event)"
 )
+
+// parseTrustTiers reads a list of tiers. A value that is no tier, or a list of
+// nothing but commas, is an error: an exclusion must not be empty unnoticed.
+func parseTrustTiers(name, v string) ([]askurfind.TrustTier, error) {
+	if v == "" {
+		return nil, nil
+	}
+	tiers := toEnums[askurfind.TrustTier](splitCSV(v))
+	if len(tiers) == 0 {
+		return nil, fmt.Errorf(fmtTrustTierErr, name, v)
+	}
+	for _, t := range tiers {
+		if !t.Valid() {
+			return nil, fmt.Errorf(fmtTrustTierErr, name, t)
+		}
+	}
+	return tiers, nil
+}
 
 func parseOptBool(name, v string) (*bool, error) {
 	if v == "" {

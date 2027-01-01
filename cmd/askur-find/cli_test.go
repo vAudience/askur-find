@@ -62,3 +62,15 @@ func TestHelpIsNotAnError(t *testing.T) {
 		assert.Equal(t, exitOK, runCLI(context.Background(), []string{arg}), arg)
 	}
 }
+
+func TestTrustTierFlags_RefuseWhatIsNoTier(t *testing.T) {
+	for _, v := range []string{"hostil", "unknown,hostil", "Hostile", ",", " "} {
+		_, err := (&filterFlags{excludeTrustTier: v}).toFilter()
+		assert.ErrorContains(t, err, flagExcludeTrustTier, "%q", v)
+		_, err = (&filterFlags{trustTier: v}).toFilter()
+		assert.ErrorContains(t, err, flagTrustTier, "%q", v)
+	}
+	f, err := (&filterFlags{excludeTrustTier: "unknown, hostile"}).toFilter()
+	require.NoError(t, err)
+	assert.Equal(t, []askurfind.TrustTier{askurfind.TrustTierUnknown, askurfind.TrustTierHostile}, f.Event.ExcludeTrustTiers)
+}

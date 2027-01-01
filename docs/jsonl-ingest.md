@@ -72,6 +72,9 @@ askur-find retrieve <folder> --doc-kind event --query "invoice" \
   --exclude-trust-tier unknown,hostile --untrusted-in false
 ```
 
+A tier that does not exist, a typing error for instance, is refused; it would
+otherwise exclude nothing.
+
 Every hit carries the fields of its line and its place in the file. In Go the same
 is in `Filter.Event` and `Chunk.Event`; `Collection.IngestEventFile` indexes one
 file after each append. The text is returned as it was written: mark it as foreign

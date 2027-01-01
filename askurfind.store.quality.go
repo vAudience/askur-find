@@ -18,6 +18,9 @@ const sqlCandidatesMatchingSuffix = ` AND LOWER(text) LIKE ? ESCAPE '` + likeEsc
 // CandidatesMatching is Candidates narrowed to chunks whose text contains the
 // literal substring (case-insensitive) — chain mode's narrowing stage.
 func (s *Store) CandidatesMatching(ctx context.Context, f Filter, literal string) ([]string, error) {
+	if err := f.check(); err != nil {
+		return nil, err
+	}
 	// buildFilterWhere always emits at least the default status clause, so the
 	// returned WHERE is never empty and the AND suffix below is always valid.
 	where, args := buildFilterWhere(f, time.Now().Unix())

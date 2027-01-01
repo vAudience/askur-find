@@ -242,7 +242,10 @@ type MemoRecord struct {
 // NULL vector and empty embed stamps (pending embedding — the embedder was
 // unavailable); EmbedModel/EmbedDim stamp the chunks that DO carry vectors.
 type MemoIngest struct {
-	MemoID     string
+	MemoID string
+	// FormerID is the id this file had when it was indexed last, if that was
+	// another one. Its rows go in the same transaction.
+	FormerID   string
 	Path       string
 	Mtime      int64
 	MemoHash   string
@@ -258,6 +261,7 @@ const (
 	sqlSelectMemoChunkIDs = `SELECT chunk_id FROM chunks WHERE memo_id = ?`
 	sqlDeleteFTSByChunk   = `DELETE FROM chunks_fts WHERE chunk_id = ?`
 	sqlDeleteMemo         = `DELETE FROM memos WHERE memo_id = ?`
+	sqlCountMemoOfPath    = `SELECT COUNT(*) FROM memos WHERE memo_id = ? AND path = ?`
 	sqlInsertMemo         = `INSERT INTO memos (memo_id, path, mtime, memo_hash, supersedes, tags) VALUES (?,?,?,?,?,?)`
 	sqlInsertChunk        = `INSERT INTO chunks (chunk_id, memo_id, seq, heading_path, text, content_hash, source_kind, origin, scope, scope_ref, memory_type, sensitivity, data_origin, project, status, confidence, importance, created_at, expires_at, source_id, ingested_at, derived, vector, embed_model, embed_dim, outcome, subpath, norm_hash, doc_kind) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
 	sqlInsertEntity       = `INSERT OR IGNORE INTO chunk_entities (chunk_id, entity) VALUES (?, ?)`
@@ -281,6 +285,11 @@ func (s *Store) IngestMemo(ctx context.Context, m *MemoIngest) (err error) {
 		}
 	}()
 
+	if m.FormerID != "" {
+		if _, err = deleteMemoRowsOfPath(ctx, tx, m.FormerID, m.Path); err != nil {
+			return err
+		}
+	}
 	if err = deleteMemoRows(ctx, tx, m.MemoID); err != nil {
 		return err
 	}
@@ -323,6 +332,40 @@ func (s *Store) DeleteMemos(ctx context.Context, memoIDs []string) (err error) {
 		return wrapStoreError(err, "commit delete tx")
 	}
 	return nil
+}
+
+// deleteMemoOfPath removes a memo if the index still holds it for that file,
+// and reports whether it did.
+func (s *Store) deleteMemoOfPath(ctx context.Context, memoID, path string) (removed bool, err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, wrapStoreError(err, "begin delete tx")
+	}
+	defer func() {
+		if err != nil {
+			_ = tx.Rollback()
+		}
+	}()
+	if removed, err = deleteMemoRowsOfPath(ctx, tx, memoID, path); err != nil {
+		return false, err
+	}
+	if err = tx.Commit(); err != nil {
+		return false, wrapStoreError(err, "commit delete tx")
+	}
+	return removed, nil
+}
+
+// deleteMemoRowsOfPath is deleteMemoRows for a memo that is indexed from that
+// file. If another file has the id by now, the rows are that file's and stay.
+func deleteMemoRowsOfPath(ctx context.Context, tx *sql.Tx, memoID, path string) (bool, error) {
+	var n int
+	if err := tx.QueryRowContext(ctx, sqlCountMemoOfPath, memoID, path).Scan(&n); err != nil {
+		return false, wrapStoreError(err, "look up memo of path")
+	}
+	if n == 0 {
+		return false, nil
+	}
+	return true, deleteMemoRows(ctx, tx, memoID)
 }
 
 // deleteMemoRows deletes a memo's FTS rows (no cascade) then the memo row (which
@@ -604,6 +647,9 @@ const sqlCandidatesPrefix = `SELECT chunk_id FROM chunks`
 
 // Candidates resolves a filter to matching chunk IDs.
 func (s *Store) Candidates(ctx context.Context, f Filter) ([]string, error) {
+	if err := f.check(); err != nil {
+		return nil, err
+	}
 	where, args := buildFilterWhere(f, time.Now().Unix())
 	rows, err := s.db.QueryContext(ctx, sqlCandidatesPrefix+where, args...)
 	if err != nil {
@@ -626,6 +672,9 @@ func (s *Store) Candidates(ctx context.Context, f Filter) ([]string, error) {
 
 // List returns full chunks by filter + sort + limit (no scoring).
 func (s *Store) List(ctx context.Context, req ListRequest) ([]Chunk, error) {
+	if err := req.Filter.check(); err != nil {
+		return nil, err
+	}
 	where, args := buildFilterWhere(req.Filter, time.Now().Unix())
 	query := sqlSelectChunkCols + where + orderByClause(req.SortBy, req.Desc)
 	if req.Limit > 0 {
