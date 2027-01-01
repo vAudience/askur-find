@@ -260,14 +260,15 @@ func TestWorkTreeWithoutGitIsNotSearched(t *testing.T) {
 	assert.Contains(t, err.Error(), "executable file not found")
 }
 
-// The same when git refuses the directory for its owner.
+// The same when git refuses the directory for its owner. The machine's own git
+// config is left out: it may trust every directory.
 func TestWorkTreeGitRefusesIsNotSearched(t *testing.T) {
 	dir := tree(t, true)
 	bin := t.TempDir()
 	real, err := exec.LookPath("git")
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(bin, "git"),
-		[]byte("#!/bin/sh\nGIT_TEST_ASSUME_DIFFERENT_OWNER=1 exec "+real+" \"$@\"\n"), 0o700)) // #nosec G306 -- a program.
+		[]byte("#!/bin/sh\nGIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TEST_ASSUME_DIFFERENT_OWNER=1 exec "+real+" \"$@\"\n"), 0o700)) // #nosec G306 -- a program.
 	t.Setenv("PATH", bin)
 	_, _, err = scanned(t, dir)
 	require.Error(t, err)
